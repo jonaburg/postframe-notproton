@@ -1,4 +1,4 @@
-# PostframeNotProton
+# Postframe-NotProton
 
 A [NotProton](https://github.com/NotProtonNot/NotProton) plugin that lets Windows games you play through NotProton
 send their frames straight to [Postframe](https://postframe.net), instead of Postframe capturing your screen.
