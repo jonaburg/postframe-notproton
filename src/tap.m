@@ -120,6 +120,7 @@ static int g_frame_passes;                            // redirected passes into 
 // format: Elden Ring's world is HDR), and the last size found for the same buffer when a frame has none.
 static uint32_t g_disp_w, g_disp_h, g_any_w, g_any_h;
 static uint32_t g_size_w, g_size_h, g_size_bw, g_size_bh;
+static int g_full_scene;   // a scene as large as the window's picture was drawn this frame: nothing is enlarged
 static char g_redirect_said[160];
 
 // The connection.
@@ -466,9 +467,21 @@ static id<MTLTexture> redirect_target(int key, MTLPixelFormat fmt, uint32_t w, u
 // draws only effects into smaller targets (Roguelands: a 640x360 glow buffer and its 320x180 blur in a 1280x720
 // window), and taking the largest of those for its render size gave its last pass, the whole scene, a 640x360 target:
 // a picture at half size that barely changed (2026-12-18). Without such a pass the presented picture goes over.
+// A scene at the full size of the buffer (or larger) means the game runs at the window's own resolution: the smaller
+// ones with a depth buffer are its half-size effects then (Elden Ring at 1920x1080: 960x540; its last pass went into an
+// empty target of that size: black, 2026-12-22), and the presented picture goes over.
 static void note_drawn(id<MTLTexture> r, int depth) {
-    if (!depth) return;
-    if (!g_bb_sig.set || is_backbuffer(r) || r.width >= g_bb_sig.w || r.height >= g_bb_sig.h) return;
+    if (!depth || !g_bb_sig.set || is_backbuffer(r)) return;
+    if (r.width >= g_bb_sig.w && r.height >= g_bb_sig.h) {
+        double a = (double)r.width / r.height, b = (double)g_bb_sig.w / g_bb_sig.h;
+        if (fabs(a - b) / b < 0.03) {   // the window's shape: not a shadow map
+            os_unfair_lock_lock(&g_lock);
+            g_full_scene = 1;
+            os_unfair_lock_unlock(&g_lock);
+        }
+        return;
+    }
+    if (r.width >= g_bb_sig.w || r.height >= g_bb_sig.h) return;
     if (r.width * 4 < g_bb_sig.w || r.width < 320) return;
     double shape = (double)r.width / r.height;
     if (shape <= 1.0 || shape >= 3.0) return;
@@ -489,7 +502,12 @@ static void render_size(id<MTLTexture> r, uint32_t *rw, uint32_t *rh) {
     uint32_t cw = g_disp_w ? g_disp_w : g_any_w, ch = g_disp_w ? g_disp_h : g_any_h;
     *rw = g_frame_passes ? g_frame_w : 0;
     *rh = g_frame_passes ? g_frame_h : 0;
+    int full = g_full_scene && !g_frame_passes;
     os_unfair_lock_unlock(&g_lock);
+    if (full) {   // and the size remembered for this buffer is no longer the game's
+        g_size_w = g_size_h = g_size_bw = g_size_bh = 0;
+        return;
+    }
     if (!*rw && cw) {
         double as = (double)cw / ch, ao = (double)r.width / r.height;
         *rw = cw; *rh = ch;
@@ -1286,6 +1304,7 @@ static id render_pass(id<MTLCommandBuffer> cb, MTLRenderPassDescriptor *d, IMP o
             g_frame_h = rh;
             g_frame_passes++;
             g_disp_w = g_disp_h = g_any_w = g_any_h = 0;
+            g_full_scene = 0;
             os_unfair_lock_unlock(&g_lock);
             char said[160];
             snprintf(said, sizeof said, "%ux%u %lux%lu", rw, rh, (unsigned long)b0.width, (unsigned long)b0.height);
@@ -1306,6 +1325,7 @@ static id render_pass(id<MTLCommandBuffer> cb, MTLRenderPassDescriptor *d, IMP o
         // The game's buffer, not redirected (Postframe isn't taking frames): the frame's candidates start again.
         os_unfair_lock_lock(&g_lock);
         g_disp_w = g_disp_h = g_any_w = g_any_h = 0;
+            g_full_scene = 0;
         os_unfair_lock_unlock(&g_lock);
     } else {
         note_drawn(r, d.depthAttachment.texture != nil || d.stencilAttachment.texture != nil);
