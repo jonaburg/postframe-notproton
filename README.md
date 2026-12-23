@@ -9,7 +9,7 @@ All the frame generation happens in Postframe. This plugin just passes the frame
 
 - Postframe 2.2 or later
 - NotProton 1.3 or later
-- The game set to **D3DMetal** in NotProton's Graphics setting
+- The game set to **D3DMetal** or **DXMT** in NotProton's Graphics setting
 
 ## Setup
 
